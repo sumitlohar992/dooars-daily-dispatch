@@ -197,27 +197,20 @@ function UploadPage() {
     setBusy(true);
     try {
       const thumb = images.length === 0 && video ? await videoThumbnail(video) : null;
-      const uploadedImages = await Promise.all(
-        images.map((image) => uploadFile(user.id, image)),
-      );
-      const image_urls = uploadedImages.length
-        ? uploadedImages
-        : thumb
-          ? existing?.image_urls ?? []
-          : (existing?.image_urls ?? []);
-      const image_url = uploadedImages.length
-        ? uploadedImages[0]
-        : thumb
-          ? await uploadFile(user.id, thumb)
-          : (existing?.image_url ?? image_urls[0] ?? null);
+      const uploadedImages = await Promise.all(images.map((image) => uploadFile(user.id, image)));
+      const existingImages =
+        existing?.image_urls ?? (existing?.image_url ? [existing.image_url] : []);
       const final_image_urls = uploadedImages.length
-        ? [...(existing?.image_urls ?? []), ...uploadedImages]
+        ? [...existingImages, ...uploadedImages]
         : thumb
-          ? [image_url].filter((url): url is string => !!url)
-          : existing?.image_urls?.length
-            ? existing.image_urls
-            : (existing?.image_url ? [existing.image_url] : []);
-      const image_is_ai = images.length ? imageIsAi : thumb ? false : (existing?.image_is_ai ?? false);
+          ? [await uploadFile(user.id, thumb)]
+          : existingImages;
+      const image_url = final_image_urls[0] ?? null;
+      const image_is_ai = images.length
+        ? imageIsAi
+        : thumb
+          ? false
+          : (existing?.image_is_ai ?? false);
       const video_url = video ? await uploadFile(user.id, video) : (existing?.video_url ?? null);
       const summary = body.replace(/[#*]/g, "").trim().split("\n")[0]?.slice(0, 160) ?? "";
       const fields = {
@@ -392,75 +385,6 @@ function MediaPicker({
       return;
     }
 
-    function MultiImagePicker({
-      icon,
-      label,
-      files,
-      onChange,
-    }: {
-      icon: React.ReactNode;
-      label: string;
-      files: File[];
-      onChange: (files: File[]) => void;
-    }) {
-      const [urls, setUrls] = useState<string[]>([]);
-
-      useEffect(() => {
-        const objectUrls = files.map((file) => URL.createObjectURL(file));
-        setUrls(objectUrls);
-        return () => objectUrls.forEach((url) => URL.revokeObjectURL(url));
-      }, [files]);
-
-      const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-        const selected = Array.from(event.target.files ?? []);
-        event.target.value = "";
-        const oversized = selected.find((file) => file.size > 50 * 1024 * 1024);
-        if (oversized) {
-          toast.error("Each file must be 50MB or smaller");
-          return;
-        }
-        const combined = [...files, ...selected].slice(0, 10);
-        if (files.length + selected.length > 10) {
-          toast.error("You can upload up to 10 photos");
-        }
-        onChange(combined);
-      };
-
-      return (
-        <div className="space-y-2">
-          {urls.length > 0 ? (
-            <div className="grid grid-cols-2 gap-2">
-              {urls.map((url, index) => (
-                <div key={url} className="relative aspect-square overflow-hidden rounded-xl border">
-                  <img src={url} alt="" className="h-full w-full object-cover" />
-                  <button
-                    type="button"
-                    onClick={() => onChange(files.filter((_, i) => i !== index))}
-                    aria-label="Remove photo"
-                    className="absolute right-1.5 top-1.5 rounded-full bg-card p-1 shadow-card"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-              ))}
-              {files.length < 10 && (
-                <label className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-sky bg-sky-soft text-xs font-semibold text-primary">
-                  {icon}
-                  Add more
-                  <input type="file" accept="image/*" multiple className="hidden" onChange={handleFileChange} />
-                </label>
-              )}
-            </div>
-          ) : (
-            <label className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-sky bg-sky-soft text-sm font-semibold text-primary">
-              {icon}
-              {label}
-              <input type="file" accept="image/*" multiple className="hidden" onChange={handleFileChange} />
-            </label>
-          )}
-        </div>
-      );
-    }
     const objectUrl = URL.createObjectURL(file);
     setUrl(objectUrl);
     return () => URL.revokeObjectURL(objectUrl);
@@ -500,6 +424,88 @@ function MediaPicker({
           {icon}
           {label}
           <input type="file" accept={accept} className="hidden" onChange={handleFileChange} />
+        </label>
+      )}
+    </div>
+  );
+}
+
+function MultiImagePicker({
+  icon,
+  label,
+  files,
+  onChange,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  files: File[];
+  onChange: (files: File[]) => void;
+}) {
+  const [urls, setUrls] = useState<string[]>([]);
+
+  useEffect(() => {
+    const objectUrls = files.map((file) => URL.createObjectURL(file));
+    setUrls(objectUrls);
+    return () => objectUrls.forEach((url) => URL.revokeObjectURL(url));
+  }, [files]);
+
+  const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    const oversized = selected.find((file) => file.size > 50 * 1024 * 1024);
+    if (oversized) {
+      toast.error("Each file must be 50MB or smaller");
+      return;
+    }
+    const combined = [...files, ...selected].slice(0, 10);
+    if (files.length + selected.length > 10) {
+      toast.error("You can upload up to 10 photos");
+    }
+    onChange(combined);
+  };
+
+  return (
+    <div className="space-y-2">
+      {urls.length > 0 ? (
+        <div className="grid grid-cols-2 gap-2">
+          {urls.map((url, index) => (
+            <div key={url} className="relative aspect-square overflow-hidden rounded-xl border">
+              <img src={url} alt="" className="h-full w-full object-cover" />
+              <button
+                type="button"
+                onClick={() => onChange(files.filter((_, i) => i !== index))}
+                aria-label="Remove photo"
+                className="absolute right-1.5 top-1.5 rounded-full bg-card p-1 shadow-card"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          ))}
+          {files.length < 10 && (
+            <label className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-sky bg-sky-soft text-xs font-semibold text-primary">
+              {icon}
+              Add more
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                onChange={handleFileChange}
+              />
+            </label>
+          )}
+        </div>
+      ) : (
+        <label className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-sky bg-sky-soft text-sm font-semibold text-primary">
+          {icon}
+          {label}
+          <input
+            type="file"
+            accept="image/*"
+            multiple
+            className="hidden"
+            onChange={handleFileChange}
+          />
         </label>
       )}
     </div>
