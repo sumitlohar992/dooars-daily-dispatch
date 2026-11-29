@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Bold, Heading2, ImagePlus, Italic, Loader2, Video, X } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import type { TablesInsert } from "@/integrations/supabase/types";
 import { useAuth } from "@/hooks/use-auth";
 import { CATEGORIES } from "@/lib/news";
 import { Header, Page } from "@/components/AppShell";
@@ -36,6 +37,8 @@ const MEDIA_MIME_TYPES: Record<string, string> = {
   mov: "video/quicktime",
   m4v: "video/x-m4v",
 };
+
+type ArticleContentFields = Omit<TablesInsert<"articles">, "author_id" | "author_name">;
 
 async function uploadFile(userId: string, file: File) {
   const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
@@ -124,6 +127,7 @@ function UploadPage() {
   const [existing, setExisting] = useState<{
     image_url: string | null;
     image_urls: string[];
+    image_urls_ai: string[];
     image_is_ai: boolean;
     video_url: string | null;
   } | null>(null);
@@ -144,11 +148,14 @@ function UploadPage() {
         setBody(data.body);
         setExisting({
           image_url: data.image_url,
-          image_urls: data.image_urls?.length
-            ? data.image_urls
-            : data.image_url
-              ? [data.image_url]
-              : [],
+          image_urls: data.image_urls_ai?.length
+            ? data.image_urls_ai
+            : data.image_urls?.length
+              ? data.image_urls
+              : data.image_url
+                ? [data.image_url]
+                : [],
+          image_urls_ai: data.image_urls_ai ?? [],
           image_is_ai: data.image_is_ai,
           video_url: data.video_url,
         });
@@ -198,8 +205,9 @@ function UploadPage() {
     try {
       const thumb = images.length === 0 && video ? await videoThumbnail(video) : null;
       const uploadedImages = await Promise.all(images.map((image) => uploadFile(user.id, image)));
-      const existingImages =
-        existing?.image_urls ?? (existing?.image_url ? [existing.image_url] : []);
+      const existingImages = existing?.image_urls_ai?.length
+        ? existing.image_urls_ai
+        : (existing?.image_urls ?? (existing?.image_url ? [existing.image_url] : []));
       const final_image_urls = uploadedImages.length
         ? [...existingImages, ...uploadedImages]
         : thumb
@@ -213,7 +221,18 @@ function UploadPage() {
           : (existing?.image_is_ai ?? false);
       const video_url = video ? await uploadFile(user.id, video) : (existing?.video_url ?? null);
       const summary = body.replace(/[#*]/g, "").trim().split("\n")[0]?.slice(0, 160) ?? "";
-      const fields = {
+      const fields: ArticleContentFields = {
+        title: title.trim(),
+        category,
+        body,
+        summary,
+        image_url,
+        image_urls: final_image_urls,
+        image_urls_ai: final_image_urls,
+        image_is_ai,
+        video_url,
+      };
+      const fieldsWithoutAiUrls: ArticleContentFields = {
         title: title.trim(),
         category,
         body,
@@ -223,19 +242,70 @@ function UploadPage() {
         image_is_ai,
         video_url,
       };
-      const { data, error } = edit
-        ? await supabase.from("articles").update(fields).eq("id", edit).select("id").single()
-        : await supabase
-            .from("articles")
-            .insert({ ...fields, author_id: user.id, author_name: displayName })
-            .select("id")
-            .single();
+      const fieldsWithoutAiUrlsAndFlag: ArticleContentFields = {
+        title: title.trim(),
+        category,
+        body,
+        summary,
+        image_url,
+        image_urls: final_image_urls,
+        video_url,
+      };
+      const fieldsWithoutGallery: ArticleContentFields = {
+        title: title.trim(),
+        category,
+        body,
+        summary,
+        image_url,
+        video_url,
+      };
+      const attempts: ArticleContentFields[] = [
+        fields,
+        fieldsWithoutAiUrls,
+        fieldsWithoutAiUrlsAndFlag,
+        fieldsWithoutGallery,
+      ];
+      let data: { id: string } | null = null;
+      let error: { code?: string; message: string } | null = null;
+      let galleryColumnsUnavailable = false;
+      for (const [index, attempt] of attempts.entries()) {
+        const result = edit
+          ? await supabase.from("articles").update(attempt).eq("id", edit).select("id").single()
+          : await supabase
+              .from("articles")
+              .insert({ ...attempt, author_id: user.id, author_name: displayName })
+              .select("id")
+              .single();
+        data = result.data;
+        error = result.error;
+        if (!error) {
+          galleryColumnsUnavailable = index === 3;
+          break;
+        }
+        const missingColumn = error.message.match(
+          /could not find the '([^']+)' column of 'articles' in the schema cache/i,
+        )?.[1];
+        if (
+          !missingColumn ||
+          !["image_urls_ai", "image_urls", "image_is_ai"].includes(missingColumn) ||
+          index === attempts.length - 1
+        ) {
+          throw error;
+        }
+      }
       if (error) throw error;
+      if (!data) throw new Error("The article could not be saved.");
       qc.invalidateQueries({ queryKey: ["article", data.id] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       qc.invalidateQueries({ queryKey: ["feed"] });
       qc.invalidateQueries({ queryKey: ["my-articles"] });
-      toast.success(edit ? "Changes saved" : "Your news is live!");
+      if (galleryColumnsUnavailable) {
+        toast.warning(
+          "Your post was saved, but only the first photo could be stored. Apply the latest database migration to enable photo galleries.",
+        );
+      } else {
+        toast.success(edit ? "Changes saved" : "Your news is live!");
+      }
       nav({ to: "/article/$id", params: { id: data.id } });
     } catch (e) {
       toast.error((e as Error).message || "Upload failed");

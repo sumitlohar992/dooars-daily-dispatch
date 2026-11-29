@@ -222,27 +222,29 @@ function ArticlePage() {
       toast("Link copied");
     }
   };
+  const imageUrls = a.image_urls_ai?.length
+    ? a.image_urls_ai
+    : a.image_urls?.length
+      ? a.image_urls
+      : a.image_url
+        ? [a.image_url]
+        : [];
 
   return (
     <div className="relative isolate min-h-screen">
       <div>
         <Header title={a.category} back={back} />
         <Page>
-          {((a as typeof a & { image_urls?: string[] }).image_urls?.length
-            ? (a as typeof a & { image_urls: string[] }).image_urls
-            : a.image_url
-              ? [a.image_url]
-              : []
-          ).length > 0 && (
+          {imageUrls.length > 0 && (
             <>
               <div className="no-scrollbar flex snap-x snap-mandatory overflow-x-auto">
-                {((a as typeof a & { image_urls?: string[] }).image_urls?.length
-                  ? (a as typeof a & { image_urls: string[] }).image_urls
-                  : a.image_url
-                    ? [a.image_url]
-                    : []
-                ).map((url) => (
-                  <img key={url} src={url} alt="" className="aspect-[16/10] w-full shrink-0 snap-start object-cover" />
+                {imageUrls.map((url) => (
+                  <img
+                    key={url}
+                    src={url}
+                    alt=""
+                    className="aspect-[16/10] w-full shrink-0 snap-start object-cover"
+                  />
                 ))}
               </div>
               {a.image_is_ai && (
