@@ -228,10 +228,22 @@ function ArticlePage() {
       <div>
         <Header title={a.category} back={back} />
         <Page>
-          {a.image_url && (
+          {((a as typeof a & { image_urls?: string[] }).image_urls?.length
+            ? (a as typeof a & { image_urls: string[] }).image_urls
+            : a.image_url
+              ? [a.image_url]
+              : []
+          ).length > 0 && (
             <>
-              <div className="relative">
-                <img src={a.image_url} alt="" className="aspect-[16/10] w-full object-cover" />
+              <div className="no-scrollbar flex snap-x snap-mandatory overflow-x-auto">
+                {((a as typeof a & { image_urls?: string[] }).image_urls?.length
+                  ? (a as typeof a & { image_urls: string[] }).image_urls
+                  : a.image_url
+                    ? [a.image_url]
+                    : []
+                ).map((url) => (
+                  <img key={url} src={url} alt="" className="aspect-[16/10] w-full shrink-0 snap-start object-cover" />
+                ))}
               </div>
               {a.image_is_ai && (
                 <p className="px-4 pt-2 text-xs text-muted-foreground">{t("aiIllustration")}</p>
