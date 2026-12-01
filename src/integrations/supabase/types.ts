@@ -278,6 +278,30 @@ export type Database = {
         }
         Relationships: []
       }
+      social_live_streams: {
+        Row: {
+          created_at: string
+          id: string
+          platform: string
+          stream_url: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          platform?: string
+          stream_url: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          platform?: string
+          stream_url?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       user_details: {
         Row: {
           address: string | null
@@ -345,6 +369,10 @@ export type Database = {
           _user_id: string
         }
         Returns: boolean
+      }
+      record_media_watch: {
+        Args: { _active: boolean; _article_id: string }
+        Returns: undefined
       }
       record_view: { Args: { _article_id: string }; Returns: undefined }
     }
