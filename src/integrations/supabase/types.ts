@@ -174,6 +174,42 @@ export type Database = {
         }
         Relationships: []
       }
+      live_broadcasts: {
+        Row: {
+          ended_at: string | null
+          host_name: string
+          id: string
+          mode: string
+          room_name: string
+          started_at: string
+          status: string
+          title: string
+          user_id: string
+        }
+        Insert: {
+          ended_at?: string | null
+          host_name?: string
+          id?: string
+          mode?: string
+          room_name: string
+          started_at?: string
+          status?: string
+          title?: string
+          user_id: string
+        }
+        Update: {
+          ended_at?: string | null
+          host_name?: string
+          id?: string
+          mode?: string
+          room_name?: string
+          started_at?: string
+          status?: string
+          title?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       messages: {
         Row: {
           body: string

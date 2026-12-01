@@ -36,6 +36,13 @@
       "when": 1796087773732,
       "tag": "0004_live_streams_and_watch_time",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796088236540,
+      "tag": "0005_live_broadcasts",
+      "breakpoints": true
     }
   ]
 }
