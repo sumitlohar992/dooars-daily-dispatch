@@ -22,8 +22,12 @@ export type Database = {
           category: string
           created_at: string
           id: string
+          image_is_ai: boolean
           image_url: string | null
+          image_urls: string[]
+          image_urls_ai: string[]
           is_breaking: boolean
+          media_watch_seconds: number
           source_name: string | null
           source_url: string | null
           summary: string | null
@@ -38,8 +42,12 @@ export type Database = {
           category?: string
           created_at?: string
           id?: string
+          image_is_ai?: boolean
           image_url?: string | null
+          image_urls?: string[]
+          image_urls_ai?: string[]
           is_breaking?: boolean
+          media_watch_seconds?: number
           source_name?: string | null
           source_url?: string | null
           summary?: string | null
@@ -54,8 +62,12 @@ export type Database = {
           category?: string
           created_at?: string
           id?: string
+          image_is_ai?: boolean
           image_url?: string | null
+          image_urls?: string[]
+          image_urls_ai?: string[]
           is_breaking?: boolean
+          media_watch_seconds?: number
           source_name?: string | null
           source_url?: string | null
           summary?: string | null
