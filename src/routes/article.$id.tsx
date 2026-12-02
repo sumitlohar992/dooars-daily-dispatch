@@ -80,8 +80,28 @@ function ArticlePage() {
   });
 
   useEffect(() => {
-    supabase.rpc("record_view", { _article_id: id }).then(() => {});
-  }, [id]);
+    if (!id) return;
+
+    // Count a story only once per viewer, even when the page is revisited or reloaded.
+    const viewerKey = user?.id ?? "anonymous";
+    const viewedKey = `dk-viewed:${viewerKey}:${id}`;
+
+    try {
+      if (localStorage.getItem(viewedKey) === "1") return;
+
+      localStorage.setItem(viewedKey, "1");
+      supabase.rpc("record_view", { _article_id: id }).then(({ error }) => {
+        if (error) {
+          // Allow a later page visit to retry if the RPC fails transiently.
+          localStorage.removeItem(viewedKey);
+          console.error("Could not record story view", error);
+        }
+      });
+    } catch (error) {
+      console.error("Could not access local view state", error);
+    }
+  }, [id, user?.id]);
+
   const authorId = art.data?.author_id;
   const hasMedia = !!(art.data?.image_url || art.data?.video_url);
   useEffect(() => {
@@ -103,6 +123,7 @@ function ArticlePage() {
       recordWatch(false);
     };
   }, [authorId, hasMedia, id, user]);
+
   const follow = useQuery({
     queryKey: ["follow", authorId, user?.id],
     enabled: !!authorId,
@@ -253,14 +274,10 @@ function ArticlePage() {
             </>
           )}
           <article className="bg-card px-4 pb-6 pt-4">
-            <span className="text-xs font-bold uppercase tracking-wider text-sky">
-              {a.category}
-            </span>
+            <span className="text-xs font-bold uppercase tracking-wider text-sky">{a.category}</span>
             <h1 className="mt-1 text-2xl font-extrabold leading-tight">{a.title}</h1>
             <div className="mt-3 flex items-center gap-3 border-y py-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary font-bold text-primary-foreground">
-                {a.author_name[0]?.toUpperCase()}
-              </div>
+              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary font-bold text-primary-foreground">{a.author_name[0]?.toUpperCase()}</div>
               <div className="flex-1">
                 <p className="text-sm font-semibold">{a.author_name}</p>
                 <p className="text-xs text-muted-foreground">
@@ -286,146 +303,40 @@ function ArticlePage() {
             </div>
             {user && (a.author_id === user.id || isAdmin) && (
               <div className="mt-3 flex gap-2">
-                <Link
-                  to="/upload"
-                  search={{ edit: a.id }}
-                  className="flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-sm font-semibold"
-                >
-                  <Pencil className="h-4 w-4" />
-                  Edit
-                </Link>
-                <button
-                  onClick={() => {
-                    if (confirm("Delete this post permanently?")) remove.mutate();
-                  }}
-                  className="flex items-center gap-1.5 rounded-full border border-destructive px-4 py-1.5 text-sm font-semibold text-destructive"
-                >
-                  <Trash2 className="h-4 w-4" />
-                  Delete
-                </button>
+                <Link to="/upload" search={{ edit: a.id }} className="flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-sm font-semibold"><Pencil className="h-4 w-4" />Edit</Link>
+                <button onClick={() => { if (confirm("Delete this post permanently?")) remove.mutate(); }} className="flex items-center gap-1.5 rounded-full border border-destructive px-4 py-1.5 text-sm font-semibold text-destructive"><Trash2 className="h-4 w-4" />Delete</button>
               </div>
             )}
-            {a.summary && (
-              <p className="mt-4 text-lg font-medium text-muted-foreground">{a.summary}</p>
-            )}
+            {a.summary && <p className="mt-4 text-lg font-medium text-muted-foreground">{a.summary}</p>}
             <RichText text={a.body} />
-            {a.source_url && (
-              <a
-                href={a.source_url}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-4 inline-flex rounded-full bg-sky px-5 py-2 font-bold text-secondary-foreground"
-              >
-                Read full story on {a.source_name ?? "source"}
-              </a>
-            )}
-            {a.video_url && (
-              <video
-                src={a.video_url}
-                poster={a.image_url ?? undefined}
-                controls
-                playsInline
-                className="mt-4 w-full rounded-xl bg-foreground"
-              />
-            )}
+            {a.source_url && <a href={a.source_url} target="_blank" rel="noreferrer" className="mt-4 inline-flex rounded-full bg-sky px-5 py-2 font-bold text-secondary-foreground">Read full story on {a.source_name ?? "source"}</a>}
+            {a.video_url && <video src={a.video_url} poster={a.image_url ?? undefined} controls playsInline className="mt-4 w-full rounded-xl bg-foreground" />}
 
             <div className="mt-6 flex items-center gap-2">
-              <button
-                onClick={() => (user ? toggle.mutate("reactions") : needLogin())}
-                className={`flex h-10 items-center gap-2 rounded-full border px-4 text-sm font-semibold ${social.data?.liked ? "border-sky bg-sky-soft text-primary" : ""}`}
-              >
-                <Heart className={`h-4 w-4 ${social.data?.liked ? "fill-sky text-sky" : ""}`} />{" "}
-                {social.data?.likes ?? 0}
-              </button>
-              <button
-                onClick={onShare}
-                className="flex h-10 items-center gap-2 rounded-full bg-sky px-4 text-sm font-semibold text-secondary-foreground"
-              >
-                <Share2 className="h-4 w-4" /> Share
-              </button>
+              <button onClick={() => (user ? toggle.mutate("reactions") : needLogin())} className={`flex h-10 items-center gap-2 rounded-full border px-4 text-sm font-semibold ${social.data?.liked ? "border-sky bg-sky-soft text-primary" : ""}`}><Heart className={`h-4 w-4 ${social.data?.liked ? "fill-sky text-sky" : ""}`} /> {social.data?.likes ?? 0}</button>
+              <button onClick={onShare} className="flex h-10 items-center gap-2 rounded-full bg-sky px-4 text-sm font-semibold text-secondary-foreground"><Share2 className="h-4 w-4" /> Share</button>
             </div>
             <div className="mt-3 flex gap-2 text-xs font-semibold">
-              <a
-                href={links.whatsapp}
-                target="_blank"
-                rel="noreferrer"
-                className="rounded-full bg-muted px-3 py-1.5"
-              >
-                WhatsApp
-              </a>
-              <a
-                href={links.facebook}
-                target="_blank"
-                rel="noreferrer"
-                className="rounded-full bg-muted px-3 py-1.5"
-              >
-                Facebook
-              </a>
-              <a
-                href={links.x}
-                target="_blank"
-                rel="noreferrer"
-                className="rounded-full bg-muted px-3 py-1.5"
-              >
-                X
-              </a>
-              <button
-                onClick={async () => {
-                  await navigator.clipboard.writeText(`${location.origin}/article/${a.id}`);
-                  toast("Link copied");
-                }}
-                className="flex items-center gap-1 rounded-full bg-muted px-3 py-1.5"
-              >
-                <Link2 className="h-3 w-3" /> Copy
-              </button>
+              <a href={links.whatsapp} target="_blank" rel="noreferrer" className="rounded-full bg-muted px-3 py-1.5">WhatsApp</a>
+              <a href={links.facebook} target="_blank" rel="noreferrer" className="rounded-full bg-muted px-3 py-1.5">Facebook</a>
+              <a href={links.x} target="_blank" rel="noreferrer" className="rounded-full bg-muted px-3 py-1.5">X</a>
+              <button onClick={async () => { await navigator.clipboard.writeText(`${location.origin}/article/${a.id}`); toast("Link copied"); }} className="flex items-center gap-1 rounded-full bg-muted px-3 py-1.5"><Link2 className="h-3 w-3" /> Copy</button>
             </div>
           </article>
 
           <section className="mt-2 bg-card p-4">
             <h2 className="font-bold">Comments ({social.data?.comments.length ?? 0})</h2>
             {user ? (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (comment.trim()) post.mutate();
-                }}
-                className="mt-3 flex gap-2"
-              >
-                <input
-                  value={comment}
-                  onChange={(e) => setComment(e.target.value)}
-                  placeholder="Write a comment…"
-                  maxLength={1000}
-                  className="h-11 flex-1 rounded-full border bg-background px-4 outline-none focus:ring-2 focus:ring-ring"
-                />
-                <button
-                  disabled={post.isPending}
-                  aria-label="Post"
-                  className="flex h-11 w-11 items-center justify-center rounded-full bg-primary text-primary-foreground"
-                >
-                  <Send className="h-4 w-4" />
-                </button>
+              <form onSubmit={(e) => { e.preventDefault(); if (comment.trim()) post.mutate(); }} className="mt-3 flex gap-2">
+                <input value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Write a comment…" maxLength={1000} className="h-11 flex-1 rounded-full border bg-background px-4 outline-none focus:ring-2 focus:ring-ring" />
+                <button disabled={post.isPending} aria-label="Post" className="flex h-11 w-11 items-center justify-center rounded-full bg-primary text-primary-foreground"><Send className="h-4 w-4" /></button>
               </form>
-            ) : (
-              <button onClick={needLogin} className="mt-3 text-sm font-semibold text-sky">
-                Sign in to comment
-              </button>
-            )}
+            ) : <button onClick={needLogin} className="mt-3 text-sm font-semibold text-sky">Sign in to comment</button>}
             <ul className="mt-4 space-y-4">
               {social.data?.comments.map((c) => (
                 <li key={c.id} className="flex gap-3">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sky-soft text-sm font-bold text-primary">
-                    {c.user_name[0]?.toUpperCase()}
-                  </div>
-                  <div>
-                    <p className="text-sm">
-                      <span className="font-semibold">{c.user_name}</span>{" "}
-                      <span className="text-xs text-muted-foreground">
-                        · {timeAgo(c.created_at)}
-                      </span>
-                    </p>
-                    <p className="text-sm">{c.body}</p>
-                  </div>
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sky-soft text-sm font-bold text-primary">{c.user_name[0]?.toUpperCase()}</div>
+                  <div><p className="text-sm"><span className="font-semibold">{c.user_name}</span> <span className="text-xs text-muted-foreground">· {timeAgo(c.created_at)}</span></p><p className="text-sm">{c.body}</p></div>
                 </li>
               ))}
             </ul>
