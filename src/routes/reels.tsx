@@ -1,9 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Volume2, VolumeX, Play } from "lucide-react";
+import { ArrowLeft, Volume2, VolumeX, Play, RotateCcw } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { Header } from "@/components/AppShell";
 import { timeAgo } from "@/lib/news";
 import { useT } from "@/lib/i18n";
 
@@ -22,7 +21,7 @@ type Reel = {
 
 function ReelsPage() {
   const { t } = useT();
-  const { data = [], isLoading, isError } = useQuery({
+  const { data = [], isLoading, isError, refetch } = useQuery({
     queryKey: ["reels"],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -36,58 +35,104 @@ function ReelsPage() {
   });
 
   return (
-    <>
-      <Header title="reels" back={<Link to="/" aria-label="Back home" className="rounded-full p-2"><ArrowLeft className="h-5 w-5" /></Link>} />
-      <main className="mx-auto max-w-xl pb-24 md:max-w-3xl lg:max-w-5xl">
-        {isLoading ? <p className="p-10 text-center text-muted-foreground">Loading reels…</p> : null}
-        {isError ? <p role="alert" className="p-10 text-center text-destructive">Could not load reels. Please try again.</p> : null}
-        {!isLoading && !isError && data.length === 0 ? (
-          <div className="p-10 text-center">
-            <Play className="mx-auto h-10 w-10 text-sky" />
-            <p className="mt-3 font-semibold">No reels yet</p>
-            <p className="mt-1 text-sm text-muted-foreground">Videos uploaded with news stories will appear here.</p>
-          </div>
-        ) : null}
-        <div className="space-y-4 p-3">
-          {data.map((reel) => <ReelCard key={reel.id} reel={reel} />)}
-        </div>
-      </main>
-    </>
+    <main className="reels-page fixed inset-0 z-30 bg-black text-white">
+      <Link to="/" aria-label="Back home" className="reels-top-back absolute left-3 top-3 z-50 flex h-11 w-11 items-center justify-center rounded-full bg-black/50 text-white" onClick={() => undefined}>
+        <ArrowLeft className="h-5 w-5" />
+      </Link>
+      <h1 className="absolute left-16 top-4 z-40 text-lg font-bold text-white drop-shadow">{t("reels")}</h1>
+      {isLoading && <div className="flex h-full items-center justify-center px-6 text-center text-white">Loading reels…</div>}
+      {isError && <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-white"><p>Could not load reels. Please try again.</p><button onClick={() => void refetch()} className="rounded-full bg-white px-5 py-2 font-semibold text-black">Try again</button></div>}
+      {!isLoading && !isError && data.length === 0 && <div className="flex h-full flex-col items-center justify-center px-6 text-center text-white"><Play className="h-10 w-10" /><p className="mt-3 text-lg font-semibold">No reels yet</p><p className="mt-1 text-sm text-white/80">Videos uploaded with news stories will appear here.</p></div>}
+      {!isLoading && !isError && data.length > 0 && <div className="reels-feed h-full snap-y snap-mandatory overflow-y-auto overscroll-contain">{data.map((reel) => <ReelCard key={reel.id} reel={reel} />)}</div>}
+    </main>
   );
 }
 
 function ReelCard({ reel }: { reel: Reel }) {
   const cardRef = useRef<HTMLElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [muted, setMuted] = useState(true);
+  // Start with sound enabled; browsers may require a user gesture before playback
+  // with audio. The overlay play button is shown if autoplay is blocked.
+  const [muted, setMuted] = useState(false);
+  const [needsPlay, setNeedsPlay] = useState(false);
+  const [playing, setPlaying] = useState(false);
   const { t } = useT();
 
   useEffect(() => {
     const card = cardRef.current;
     const video = videoRef.current;
     if (!card || !video) return;
+
     const observer = new IntersectionObserver(([entry]) => {
-      if (entry?.isIntersecting) void video.play().catch(() => {});
-      else video.pause();
-    }, { threshold: 0.65 });
+      if (entry?.isIntersecting) {
+        void video.play().then(() => {
+          setPlaying(true);
+          setNeedsPlay(false);
+        }).catch(() => {
+          setPlaying(false);
+          setNeedsPlay(true);
+        });
+      } else {
+        video.pause();
+        setPlaying(false);
+      }
+    }, { threshold: 0.7 });
     observer.observe(card);
-    return () => observer.disconnect();
+
+    const onPlay = () => { setPlaying(true); setNeedsPlay(false); };
+    const onPause = () => setPlaying(false);
+    video.addEventListener("play", onPlay);
+    video.addEventListener("pause", onPause);
+    return () => {
+      observer.disconnect();
+      video.removeEventListener("play", onPlay);
+      video.removeEventListener("pause", onPause);
+    };
   }, []);
 
+  const togglePlayback = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) {
+      void video.play().then(() => setNeedsPlay(false)).catch(() => setNeedsPlay(true));
+    } else video.pause();
+  };
+
   return (
-    <article ref={cardRef} className="relative mx-auto aspect-[9/16] max-h-[78dvh] w-full max-w-sm snap-start overflow-hidden rounded-2xl bg-black text-white shadow-card">
-      <video ref={videoRef} src={reel.video_url ?? undefined} className="h-full w-full object-contain" loop playsInline muted={muted} controls={false} onClick={(event) => { const video = event.currentTarget; if (video.paused) void video.play(); else video.pause(); }} />
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent p-5 pt-20">
-        <Link to="/article/$id" params={{ id: reel.id }} className="pointer-events-auto block">
-          <p className="line-clamp-3 text-lg font-bold">{reel.title}</p>
-          <p className="mt-1 text-sm text-white/80">{reel.author_name} · {timeAgo(reel.created_at)}</p>
-          <span className="mt-3 inline-block rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">{t("readStory")}</span>
-        </Link>
+    <article ref={cardRef} className="reel-slide relative h-[100dvh] min-h-[100svh] w-full snap-start snap-always overflow-hidden bg-black text-white">
+      <video
+        ref={videoRef}
+        src={reel.video_url ?? undefined}
+        className="absolute inset-0 h-full w-full object-cover"
+        loop
+        playsInline
+        autoPlay
+        muted={muted}
+        controls={false}
+        preload="metadata"
+        onClick={togglePlayback}
+      />
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/35" />
+      {!playing && !needsPlay && <button onClick={togglePlayback} aria-label="Play reel" className="absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2 rounded-full bg-black/55 p-5 text-white"><Play className="h-8 w-8 fill-white" /></button>}
+      {needsPlay && <button onClick={togglePlayback} className="absolute left-1/2 top-1/2 z-20 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-full bg-white px-5 py-3 font-bold text-black shadow-lg"><Play className="h-5 w-5 fill-current" />Tap to play with sound</button>}
+      <div className="absolute inset-x-0 bottom-0 z-10 flex items-end justify-between gap-5 p-5 pb-[calc(env(safe-area-inset-bottom)+5.5rem)] text-white sm:px-8">
+        <div className="min-w-0 max-w-[calc(100%-4rem)] drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]">
+          <Link to="/article/$id" params={{ id: reel.id }} className="text-inherit no-underline">
+            <p className="mb-2 text-xs font-extrabold uppercase tracking-widest text-white">REELS</p>
+            <p className="line-clamp-4 text-xl font-extrabold leading-tight text-white sm:text-2xl">{reel.title}</p>
+            <p className="mt-2 text-sm font-semibold text-white">{reel.author_name} · {timeAgo(reel.created_at)}</p>
+            <span className="mt-3 inline-flex rounded-full border border-white/40 bg-black/50 px-3 py-1.5 text-sm font-bold text-white">{t("readStory")}</span>
+          </Link>
+        </div>
+        <div className="mb-1 flex shrink-0 flex-col items-center gap-4">
+          <button onClick={() => setMuted((value) => !value)} aria-label={muted ? "Turn sound on" : "Mute reel"} className="flex h-12 w-12 items-center justify-center rounded-full bg-black/60 text-white ring-1 ring-white/40">
+            {muted ? <VolumeX className="h-6 w-6" /> : <Volume2 className="h-6 w-6" />}
+          </button>
+          <button onClick={togglePlayback} aria-label={playing ? "Pause reel" : "Play reel"} className="flex h-12 w-12 items-center justify-center rounded-full bg-black/60 text-white ring-1 ring-white/40">
+            {playing ? <span className="text-xl font-black">Ⅱ</span> : <RotateCcw className="h-6 w-6" />}
+          </button>
+        </div>
       </div>
-      <button onClick={() => setMuted((value) => !value)} aria-label={muted ? "Unmute reel" : "Mute reel"} className="absolute bottom-5 right-4 rounded-full bg-black/50 p-3 text-white">
-        {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
-      </button>
-      <span className="absolute left-4 top-4 rounded-full bg-black/45 px-3 py-1 text-xs font-bold">REELS</span>
     </article>
   );
 }
