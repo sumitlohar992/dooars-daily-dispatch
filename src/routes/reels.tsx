@@ -1,8 +1,10 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Volume2, VolumeX, Play, RotateCcw } from "lucide-react";
+import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/use-auth";
 import { timeAgo } from "@/lib/news";
 import { useT } from "@/lib/i18n";
 
@@ -14,6 +16,7 @@ export const Route = createFileRoute("/reels")({
 type Reel = {
   id: string;
   title: string;
+  author_id: string | null;
   author_name: string;
   created_at: string;
   video_url: string | null;
@@ -26,7 +29,7 @@ function ReelsPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("articles")
-        .select("id,title,author_name,created_at,video_url")
+        .select("id,title,author_id,author_name,created_at,video_url")
         .not("video_url", "is", null)
         .order("created_at", { ascending: false });
       if (error) throw error;
@@ -51,12 +54,49 @@ function ReelsPage() {
 function ReelCard({ reel }: { reel: Reel }) {
   const cardRef = useRef<HTMLElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  // Start with sound enabled; browsers may require a user gesture before playback
-  // with audio. The overlay play button is shown if autoplay is blocked.
   const [muted, setMuted] = useState(false);
   const [needsPlay, setNeedsPlay] = useState(false);
   const [playing, setPlaying] = useState(false);
   const { t } = useT();
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const followKey = ["follow", reel.author_id, user?.id] as const;
+
+  const follow = useQuery({
+    queryKey: followKey,
+    enabled: !!reel.author_id,
+    queryFn: async () => {
+      if (!reel.author_id) return { following: false, count: 0 };
+      const [followers, mine] = await Promise.all([
+        supabase.from("follows").select("*", { count: "exact", head: true }).eq("following_id", reel.author_id),
+        user
+          ? supabase.from("follows").select("follower_id").eq("follower_id", user.id).eq("following_id", reel.author_id).maybeSingle()
+          : Promise.resolve({ data: null, error: null }),
+      ]);
+      if (followers.error) throw followers.error;
+      if (mine.error) throw mine.error;
+      return { following: !!mine.data, count: followers.count ?? 0 };
+    },
+  });
+
+  const toggleFollow = useMutation({
+    mutationFn: async () => {
+      if (!user || !reel.author_id) return;
+      if (follow.data?.following) {
+        const { error } = await supabase.from("follows").delete().eq("follower_id", user.id).eq("following_id", reel.author_id);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.from("follows").insert({ follower_id: user.id, following_id: reel.author_id });
+        if (error) throw error;
+      }
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["follow", reel.author_id] });
+      toast.success(follow.data?.following ? "Unfollowed" : "Following this reporter");
+    },
+    onError: () => toast.error("Could not update follow. Please try again."),
+  });
 
   useEffect(() => {
     const card = cardRef.current;
@@ -89,6 +129,16 @@ function ReelCard({ reel }: { reel: Reel }) {
       video.removeEventListener("pause", onPause);
     };
   }, []);
+
+  const onFollow = () => {
+    if (!user) {
+      toast("Sign in to follow reporters");
+      void navigate({ to: "/auth" });
+      return;
+    }
+    if (reel.author_id === user.id) return;
+    toggleFollow.mutate();
+  };
 
   const togglePlayback = () => {
     const video = videoRef.current;
@@ -123,8 +173,19 @@ function ReelCard({ reel }: { reel: Reel }) {
             <p className="mb-2 text-xs font-extrabold uppercase tracking-widest text-white">REELS</p>
             <p className="line-clamp-4 text-xl font-extrabold leading-tight text-white sm:text-2xl">{reel.title}</p>
             <p className="mt-2 text-sm font-semibold text-white">{reel.author_name} · {timeAgo(reel.created_at)}</p>
-            <span className="mt-3 inline-flex rounded-full border border-white/40 bg-black/50 px-3 py-1.5 text-sm font-bold text-white">{t("readStory")}</span>
           </Link>
+          {reel.author_id && reel.author_id !== user?.id && (
+            <button
+              type="button"
+              onClick={onFollow}
+              disabled={toggleFollow.isPending}
+              className={`mt-3 rounded-full border px-4 py-1.5 text-sm font-bold shadow-lg transition-colors disabled:opacity-70 ${follow.data?.following ? "border-white/50 bg-black/65 text-white" : "border-white bg-white text-black"}`}
+            >
+              {toggleFollow.isPending ? "Please wait…" : follow.data?.following ? "Following" : "Follow"}
+              {typeof follow.data?.count === "number" ? ` · ${follow.data.count}` : ""}
+            </button>
+          )}
+          <Link to="/article/$id" params={{ id: reel.id }} className="mt-3 inline-flex rounded-full border border-white/40 bg-black/50 px-3 py-1.5 text-sm font-bold text-white no-underline">{t("readStory")}</Link>
         </div>
         <div className="mb-1 flex shrink-0 flex-col items-center gap-4">
           <button onClick={() => setMuted((value) => !value)} aria-label={muted ? "Turn sound on" : "Mute reel"} className="flex h-12 w-12 items-center justify-center rounded-full bg-black/60 text-white ring-1 ring-white/40">
