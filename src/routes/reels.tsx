@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Volume2, VolumeX, Play, RotateCcw } from "lucide-react";
+import { ArrowLeft, Bookmark, Heart, MessageCircle, Share2, Volume2, VolumeX, Play, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
@@ -54,14 +54,19 @@ function ReelsPage() {
 function ReelCard({ reel }: { reel: Reel }) {
   const cardRef = useRef<HTMLElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const lastTapRef = useRef(0);
+  const playbackTimerRef = useRef<number | null>(null);
   const [muted, setMuted] = useState(false);
   const [needsPlay, setNeedsPlay] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const [heartBurst, setHeartBurst] = useState(false);
+  const heartTimerRef = useRef<number | null>(null);
   const { t } = useT();
   const { user } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const followKey = ["follow", reel.author_id, user?.id] as const;
+  const socialKey = ["reel-social", reel.id, user?.id] as const;
 
   const follow = useQuery({
     queryKey: followKey,
@@ -77,6 +82,21 @@ function ReelCard({ reel }: { reel: Reel }) {
       if (followers.error) throw followers.error;
       if (mine.error) throw mine.error;
       return { following: !!mine.data, count: followers.count ?? 0 };
+    },
+  });
+
+  const social = useQuery({
+    queryKey: socialKey,
+    queryFn: async () => {
+      const [likes, ownLike, ownSave, comments] = await Promise.all([
+        supabase.from("reactions").select("*", { count: "exact", head: true }).eq("article_id", reel.id),
+        user ? supabase.from("reactions").select("user_id").eq("article_id", reel.id).eq("user_id", user.id).maybeSingle() : Promise.resolve({ data: null, error: null }),
+        user ? supabase.from("bookmarks").select("user_id").eq("article_id", reel.id).eq("user_id", user.id).maybeSingle() : Promise.resolve({ data: null, error: null }),
+        supabase.from("comments").select("*", { count: "exact", head: true }).eq("article_id", reel.id),
+      ]);
+      const error = likes.error ?? ownLike.error ?? ownSave.error ?? comments.error;
+      if (error) throw error;
+      return { likes: likes.count ?? 0, liked: !!ownLike.data, saved: !!ownSave.data, comments: comments.count ?? 0 };
     },
   });
 
@@ -96,6 +116,26 @@ function ReelCard({ reel }: { reel: Reel }) {
       toast.success(follow.data?.following ? "Unfollowed" : "Following this reporter");
     },
     onError: () => toast.error("Could not update follow. Please try again."),
+  });
+
+  const toggleSocial = useMutation({
+    mutationFn: async (table: "reactions" | "bookmarks") => {
+      if (!user) throw new Error("Sign in to like or save this story.");
+      const active = table === "reactions" ? social.data?.liked : social.data?.saved;
+      if (active) {
+        const { error } = await supabase.from(table).delete().eq("article_id", reel.id).eq("user_id", user.id);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.from(table).insert({ article_id: reel.id, user_id: user.id });
+        if (error) throw error;
+      }
+      return { table, active: !!active };
+    },
+    onSuccess: async ({ table, active }) => {
+      await queryClient.invalidateQueries({ queryKey: socialKey });
+      if (table === "bookmarks") toast(active ? "Removed from saved" : "Saved for later");
+    },
+    onError: (error) => toast.error(error.message || "Could not update this story."),
   });
 
   useEffect(() => {
@@ -127,25 +167,76 @@ function ReelCard({ reel }: { reel: Reel }) {
       observer.disconnect();
       video.removeEventListener("play", onPlay);
       video.removeEventListener("pause", onPause);
+      if (playbackTimerRef.current !== null) window.clearTimeout(playbackTimerRef.current);
+      if (heartTimerRef.current !== null) window.clearTimeout(heartTimerRef.current);
     };
   }, []);
 
-  const onFollow = () => {
+  const promptSignIn = () => {
+    toast("Sign in to like, save, comment, or follow");
+    void navigate({ to: "/auth" });
+  };
+
+  const likeOnce = async () => {
     if (!user) {
-      toast("Sign in to follow reporters");
-      void navigate({ to: "/auth" });
+      promptSignIn();
       return;
     }
+    if (social.data?.liked || toggleSocial.isPending) return;
+    // Insert is idempotent for a double-tap; tolerate a race from another tab.
+    const { error } = await supabase.from("reactions").insert({ article_id: reel.id, user_id: user.id });
+    if (error && error.code !== "23505") {
+      toast.error("Could not like this story. Please try again.");
+      return;
+    }
+    await queryClient.invalidateQueries({ queryKey: socialKey });
+  };
+
+  const showHeart = () => {
+    setHeartBurst(true);
+    if (heartTimerRef.current !== null) window.clearTimeout(heartTimerRef.current);
+    heartTimerRef.current = window.setTimeout(() => setHeartBurst(false), 850);
+  };
+
+  const handleVideoClick = () => {
+    const now = Date.now();
+    if (now - lastTapRef.current < 320) {
+      lastTapRef.current = 0;
+      if (playbackTimerRef.current !== null) window.clearTimeout(playbackTimerRef.current);
+      showHeart();
+      void likeOnce();
+      return;
+    }
+    lastTapRef.current = now;
+    playbackTimerRef.current = window.setTimeout(() => {
+      const video = videoRef.current;
+      if (!video) return;
+      if (video.paused) void video.play().catch(() => setNeedsPlay(true));
+      else video.pause();
+    }, 330);
+  };
+
+  const onFollow = () => {
+    if (!user) { promptSignIn(); return; }
     if (reel.author_id === user.id) return;
     toggleFollow.mutate();
   };
 
-  const togglePlayback = () => {
-    const video = videoRef.current;
-    if (!video) return;
-    if (video.paused) {
-      void video.play().then(() => setNeedsPlay(false)).catch(() => setNeedsPlay(true));
-    } else video.pause();
+  const onShare = async () => {
+    const url = `${window.location.origin}/article/${reel.id}`;
+    try {
+      if (navigator.share) await navigator.share({ title: reel.title, url });
+      else {
+        await navigator.clipboard.writeText(url);
+        toast("Link copied");
+      }
+    } catch (error) {
+      if ((error as Error).name !== "AbortError") toast.error("Could not share this story.");
+    }
+  };
+
+  const openComments = () => {
+    void navigate({ to: "/article/$id", params: { id: reel.id }, hash: "comments" });
   };
 
   return (
@@ -162,11 +253,12 @@ function ReelCard({ reel }: { reel: Reel }) {
         muted={muted}
         controls={false}
         preload="metadata"
-        onClick={togglePlayback}
+        onClick={handleVideoClick}
       />
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/35" />
-      {!playing && !needsPlay && <button onClick={togglePlayback} aria-label="Play reel" className="absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2 rounded-full bg-black/55 p-5 text-white"><Play className="h-8 w-8 fill-white" /></button>}
-      {needsPlay && <button onClick={togglePlayback} className="absolute left-1/2 top-1/2 z-20 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-full bg-white px-5 py-3 font-bold text-black shadow-lg"><Play className="h-5 w-5 fill-current" />Tap to play with sound</button>}
+      {heartBurst && <div className="pointer-events-none absolute left-1/2 top-1/2 z-30 -translate-x-1/2 -translate-y-1/2 animate-in zoom-in-50 fade-in"><Heart className="h-24 w-24 fill-red-500 text-red-500 drop-shadow-lg" /></div>}
+      {!playing && !needsPlay && <button onClick={() => { const video = videoRef.current; if (video) void video.play().catch(() => setNeedsPlay(true)); }} aria-label="Play reel" className="absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2 rounded-full bg-black/55 p-5 text-white"><Play className="h-8 w-8 fill-white" /></button>}
+      {needsPlay && <button onClick={() => { const video = videoRef.current; if (video) void video.play().then(() => setNeedsPlay(false)).catch(() => setNeedsPlay(true)); }} className="absolute left-1/2 top-1/2 z-20 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-full bg-white px-5 py-3 font-bold text-black shadow-lg"><Play className="h-5 w-5 fill-current" />Tap to play with sound</button>}
       <div className="absolute inset-x-0 bottom-0 z-10 flex items-end justify-between gap-5 p-5 pb-[calc(env(safe-area-inset-bottom)+5.5rem)] text-white sm:px-8">
         <div className="min-w-0 max-w-[calc(100%-4rem)] drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]">
           <Link to="/article/$id" params={{ id: reel.id }} className="text-inherit no-underline">
@@ -175,12 +267,7 @@ function ReelCard({ reel }: { reel: Reel }) {
             <p className="mt-2 text-sm font-semibold text-white">{reel.author_name} · {timeAgo(reel.created_at)}</p>
           </Link>
           {reel.author_id && reel.author_id !== user?.id && (
-            <button
-              type="button"
-              onClick={onFollow}
-              disabled={toggleFollow.isPending}
-              className={`mt-3 rounded-full border px-4 py-1.5 text-sm font-bold shadow-lg transition-colors disabled:opacity-70 ${follow.data?.following ? "border-white/50 bg-black/65 text-white" : "border-white bg-white text-black"}`}
-            >
+            <button type="button" onClick={onFollow} disabled={toggleFollow.isPending} className={`mt-3 rounded-full border px-4 py-1.5 text-sm font-bold shadow-lg transition-colors disabled:opacity-70 ${follow.data?.following ? "border-white/50 bg-black/65 text-white" : "border-white bg-white text-black"}`}>
               {toggleFollow.isPending ? "Please wait…" : follow.data?.following ? "Following" : "Follow"}
               {typeof follow.data?.count === "number" ? ` · ${follow.data.count}` : ""}
             </button>
@@ -188,12 +275,12 @@ function ReelCard({ reel }: { reel: Reel }) {
           <Link to="/article/$id" params={{ id: reel.id }} className="mt-3 inline-flex rounded-full border border-white/40 bg-black/50 px-3 py-1.5 text-sm font-bold text-white no-underline">{t("readStory")}</Link>
         </div>
         <div className="mb-1 flex shrink-0 flex-col items-center gap-4">
-          <button onClick={() => setMuted((value) => !value)} aria-label={muted ? "Turn sound on" : "Mute reel"} className="flex h-12 w-12 items-center justify-center rounded-full bg-black/60 text-white ring-1 ring-white/40">
-            {muted ? <VolumeX className="h-6 w-6" /> : <Volume2 className="h-6 w-6" />}
-          </button>
-          <button onClick={togglePlayback} aria-label={playing ? "Pause reel" : "Play reel"} className="flex h-12 w-12 items-center justify-center rounded-full bg-black/60 text-white ring-1 ring-white/40">
-            {playing ? <span className="text-xl font-black">Ⅱ</span> : <RotateCcw className="h-6 w-6" />}
-          </button>
+          <button onClick={() => setMuted((value) => !value)} aria-label={muted ? "Turn sound on" : "Mute reel"} className="flex h-12 w-12 items-center justify-center rounded-full bg-black/60 text-white ring-1 ring-white/40">{muted ? <VolumeX className="h-6 w-6" /> : <Volume2 className="h-6 w-6" />}</button>
+          <button onClick={togglePlayback} aria-label={playing ? "Pause reel" : "Play reel"} className="flex h-12 w-12 items-center justify-center rounded-full bg-black/60 text-white ring-1 ring-white/40">{playing ? <span className="text-xl font-black">Ⅱ</span> : <RotateCcw className="h-6 w-6" />}</button>
+          <button onClick={() => user ? toggleSocial.mutate("reactions") : promptSignIn()} aria-label={social.data?.liked ? "Unlike" : "Like"} className="flex flex-col items-center gap-1 text-white"><Heart className={`h-7 w-7 drop-shadow ${social.data?.liked ? "fill-red-500 text-red-500" : ""}`} /><span className="text-xs font-bold">{social.data?.likes ?? 0}</span></button>
+          <button onClick={onShare} aria-label="Share story" className="flex flex-col items-center gap-1 text-white"><Share2 className="h-6 w-6 drop-shadow" /><span className="text-xs font-bold">Share</span></button>
+          <button onClick={() => user ? toggleSocial.mutate("bookmarks") : promptSignIn()} aria-label={social.data?.saved ? "Remove saved story" : "Save story"} className="flex flex-col items-center gap-1 text-white"><Bookmark className={`h-6 w-6 drop-shadow ${social.data?.saved ? "fill-white" : ""}`} /><span className="text-xs font-bold">{social.data?.saved ? "Saved" : "Save"}</span></button>
+          <button onClick={openComments} aria-label="View comments" className="flex flex-col items-center gap-1 text-white"><MessageCircle className="h-6 w-6 drop-shadow" /><span className="text-xs font-bold">{social.data?.comments ?? 0}</span></button>
         </div>
       </div>
     </article>
