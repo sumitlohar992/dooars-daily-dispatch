@@ -36,7 +36,7 @@ function ReelsPage() {
 
   return (
     <main className="reels-page fixed inset-0 z-30 bg-black text-white">
-      <Link to="/" aria-label="Back home" className="reels-top-back absolute left-3 top-3 z-50 flex h-11 w-11 items-center justify-center rounded-full bg-black/50 text-white" onClick={() => undefined}>
+      <Link to="/" aria-label="Back home" className="reels-top-back absolute left-3 top-3 z-50 flex h-11 w-11 items-center justify-center rounded-full bg-black/50 text-white">
         <ArrowLeft className="h-5 w-5" />
       </Link>
       <h1 className="absolute left-16 top-4 z-40 text-lg font-bold text-white drop-shadow">{t("reels")}</h1>
@@ -103,7 +103,9 @@ function ReelCard({ reel }: { reel: Reel }) {
       <video
         ref={videoRef}
         src={reel.video_url ?? undefined}
-        className="absolute inset-0 h-full w-full object-cover"
+        // Contain preserves the entire uploaded frame for portrait, landscape,
+        // and square videos; the remaining space is letterboxed in black.
+        className="absolute inset-0 h-full w-full object-contain"
         loop
         playsInline
         autoPlay
