@@ -5,6 +5,7 @@ import { ArrowLeft, Bookmark, Heart, MessageCircle, Share2, Volume2, VolumeX, Pl
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
+import { canBrowseSocialLists } from "@/lib/social-access";
 import { timeAgo } from "@/lib/news";
 import { useT } from "@/lib/i18n";
 
@@ -63,6 +64,7 @@ function ReelCard({ reel }: { reel: Reel }) {
   const heartTimerRef = useRef<number | null>(null);
   const { t } = useT();
   const { user } = useAuth();
+  const canBrowse = canBrowseSocialLists(user?.id);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const followKey = ["follow", reel.author_id, user?.id] as const;
@@ -70,7 +72,7 @@ function ReelCard({ reel }: { reel: Reel }) {
 
   const follow = useQuery({
     queryKey: followKey,
-    enabled: !!reel.author_id,
+    enabled: canBrowse && !!reel.author_id,
     queryFn: async () => {
       if (!reel.author_id) return { following: false, count: 0 };
       const [followers, mine] = await Promise.all([
@@ -214,6 +216,16 @@ function ReelCard({ reel }: { reel: Reel }) {
       if (video.paused) void video.play().catch(() => setNeedsPlay(true));
       else video.pause();
     }, 330);
+  };
+
+  const togglePlayback = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) {
+      void video.play().then(() => setNeedsPlay(false)).catch(() => setNeedsPlay(true));
+    } else {
+      video.pause();
+    }
   };
 
   const onFollow = () => {

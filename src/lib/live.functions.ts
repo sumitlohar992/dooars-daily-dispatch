@@ -35,10 +35,17 @@ export const getHostToken = createServerFn({ method: "POST" })
     return { url, token: await at.toJwt() };
   });
 
-/** Viewer token: watch-only, anyone (including guests) may watch. */
+/** Viewer token: signed-in users may watch active broadcasts only. */
 export const getViewerToken = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => idInput.parse(d))
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
+    const { data: row, error } = await context.supabase
+      .from("live_broadcasts")
+      .select("room_name,status")
+      .eq("id", data.broadcastId)
+      .maybeSingle();
+    if (error || !row || row.status === "ended") throw new Error("Broadcast not available");
     const { url, key, secret } = livekitConfig();
     const { AccessToken } = await import("livekit-server-sdk");
     const at = new AccessToken(key, secret, {
@@ -46,7 +53,7 @@ export const getViewerToken = createServerFn({ method: "POST" })
       ttl: "4h",
     });
     at.addGrant({
-      room: `live-${data.broadcastId}`,
+      room: row.room_name,
       roomJoin: true,
       canPublish: false,
       canPublishData: false,

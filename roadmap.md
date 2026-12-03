@@ -8,3 +8,5 @@
 - [ ] Implement updated partner terms, eligibility, earnings, private KYC/payout settings and owner review.
 - [ ] Add partner launch announcement without claiming payments are active prematurely.
 - [ ] Test new permissions and financial rules and verify complete user flows.
+- [ ] Fix the current publishing-blocking build errors in live and reels screens, then verify the build.
+- [ ] Confirm phone OTP and SMS delivery are enabled in Lovable Cloud; explain any required setup.

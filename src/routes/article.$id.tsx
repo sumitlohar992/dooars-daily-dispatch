@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { shareArticle, shareLinks, timeAgo } from "@/lib/news";
+import { canBrowseSocialLists } from "@/lib/social-access";
 import { Header, Page } from "@/components/AppShell";
 import { RichText } from "@/components/RichText";
 import { useT } from "@/lib/i18n";
@@ -126,7 +127,7 @@ function ArticlePage() {
 
   const follow = useQuery({
     queryKey: ["follow", authorId, user?.id],
-    enabled: !!authorId,
+    enabled: canBrowseSocialLists(user?.id) && !!authorId,
     queryFn: async () => {
       const [c, me] = await Promise.all([
         supabase

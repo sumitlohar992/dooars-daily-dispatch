@@ -2,11 +2,13 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { Broadcast, ExternalLink, MonitorUp, Trash2, Youtube } from "lucide-react";
+import { ExternalLink, MonitorUp, Radio, Trash2, Youtube } from "lucide-react";
 import { Header, Page } from "@/components/AppShell";
+import { SignInPrompt } from "@/components/SignInPrompt";
 import { HostRoom, ViewerRoom } from "@/components/LiveRoom";
 import { useAuth } from "@/hooks/use-auth";
 import { useT } from "@/lib/i18n";
+import { canBrowseSocialLists } from "@/lib/social-access";
 import { getYoutubeLiveEmbed } from "@/lib/youtube-live";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables, TablesInsert } from "@/integrations/supabase/types";
@@ -30,6 +32,7 @@ type BroadcastInsert = TablesInsert<"live_broadcasts">;
 
 function LivePage() {
   const { user, displayName } = useAuth();
+  const canBrowse = canBrowseSocialLists(user?.id);
   const { t } = useT();
   const queryClient = useQueryClient();
   const [streamUrl, setStreamUrl] = useState("");
@@ -39,6 +42,7 @@ function LivePage() {
 
   const liveBroadcasts = useQuery({
     queryKey: ["live-broadcasts"],
+    enabled: canBrowse,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("live_broadcasts")
@@ -79,6 +83,7 @@ function LivePage() {
 
   const streams = useQuery({
     queryKey: ["youtube-live-streams"],
+    enabled: canBrowse,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("social_live_streams")
@@ -147,7 +152,7 @@ function LivePage() {
       <Page>
         <section className="space-y-4 border-b px-4 py-6">
           <div className="flex items-center gap-3">
-            <span className="flex h-11 w-11 items-center justify-center rounded-full bg-breaking/10 text-breaking"><Broadcast className="h-5 w-5" /></span>
+            <span className="flex h-11 w-11 items-center justify-center rounded-full bg-breaking/10 text-breaking"><Radio className="h-5 w-5" /></span>
             <div>
               <h2 className="font-display text-xl font-extrabold">Live Hub</h2>
               <p className="text-sm text-muted-foreground">Start a camera broadcast or share your screen live.</p>
@@ -182,7 +187,7 @@ function LivePage() {
                 disabled={!user || startBroadcast.isPending}
                 className="flex w-full items-center justify-center gap-2 rounded-full bg-breaking px-5 py-3 text-sm font-bold text-breaking-foreground disabled:opacity-50 sm:w-auto"
               >
-                <Broadcast className="h-4 w-4" />
+                <Radio className="h-4 w-4" />
                 {startBroadcast.isPending ? "Preparing broadcast…" : "Start camera broadcast"}
               </button>
               {!user && <p className="text-xs text-muted-foreground">Sign in to start broadcasting.</p>}
@@ -197,7 +202,9 @@ function LivePage() {
             <h2 className="font-display text-lg font-extrabold">Active broadcasts</h2>
             <p className="mt-1 text-sm text-muted-foreground">Join a live reporter's camera or screen broadcast.</p>
           </div>
-          {liveBroadcasts.isPending ? (
+          {!canBrowse ? (
+            <SignInPrompt message="Sign in to browse live broadcasts." />
+          ) : liveBroadcasts.isPending ? (
             <div className="h-24 animate-pulse rounded-xl bg-muted" />
           ) : liveBroadcasts.isError ? (
             <p role="alert" className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">{liveBroadcasts.error.message}</p>
@@ -264,7 +271,7 @@ function LivePage() {
 
         <section className="space-y-3 px-4 py-6">
           <h2 className="font-display text-lg font-extrabold">{t("sharedYouTubeLive")}</h2>
-          {streams.isPending ? <div className="h-24 animate-pulse rounded-xl bg-muted" /> : streams.isError ? (
+          {!canBrowse ? <SignInPrompt message="Sign in to browse shared live streams." /> : streams.isPending ? <div className="h-24 animate-pulse rounded-xl bg-muted" /> : streams.isError ? (
             <p role="alert" className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">{streams.error.message}</p>
           ) : streams.data.length === 0 ? <p className="text-sm text-muted-foreground">{t("noYouTubeLive")}</p> : (
             <div className="grid gap-5 md:grid-cols-2">
