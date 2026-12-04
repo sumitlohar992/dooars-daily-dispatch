@@ -185,11 +185,22 @@ function ArticlePage() {
     mutationFn: async (table: "reactions" | "bookmarks") => {
       if (!user) return;
       const on = table === "reactions" ? social.data?.liked : social.data?.saved;
-      if (on) await supabase.from(table).delete().eq("article_id", id).eq("user_id", user.id);
-      else await supabase.from(table).insert({ article_id: id, user_id: user.id });
+      if (on) {
+        const { error } = await supabase.from(table).delete().eq("article_id", id).eq("user_id", user.id);
+        if (error) throw error;
+      } else if (table === "reactions") {
+        const { error } = await supabase
+          .from("reactions")
+          .upsert({ article_id: id, user_id: user.id }, { onConflict: "article_id,user_id", ignoreDuplicates: true });
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.from(table).insert({ article_id: id, user_id: user.id });
+        if (error) throw error;
+      }
       if (table === "bookmarks") toast(on ? "Removed from saved" : "Saved for later");
     },
     onSuccess: refresh,
+    onError: () => toast.error("Could not update this story. Please try again."),
   });
 
   const post = useMutation({
@@ -314,7 +325,7 @@ function ArticlePage() {
             {a.video_url && <video src={a.video_url} poster={a.image_url ?? undefined} controls playsInline className="mt-4 w-full rounded-xl bg-foreground" />}
 
             <div className="mt-6 flex items-center gap-2">
-              <button onClick={() => (user ? toggle.mutate("reactions") : needLogin())} className={`flex h-10 items-center gap-2 rounded-full border px-4 text-sm font-semibold ${social.data?.liked ? "border-sky bg-sky-soft text-primary" : ""}`}><Heart className={`h-4 w-4 ${social.data?.liked ? "fill-sky text-sky" : ""}`} /> {social.data?.likes ?? 0}</button>
+              <button onClick={() => (user ? toggle.mutate("reactions") : needLogin())} disabled={toggle.isPending} className={`flex h-10 items-center gap-2 rounded-full border px-4 text-sm font-semibold disabled:opacity-70 ${social.data?.liked ? "border-sky bg-sky-soft text-primary" : ""}`}><Heart className={`h-4 w-4 ${social.data?.liked ? "fill-sky text-sky" : ""}`} /> {social.data?.likes ?? 0}</button>
               <button onClick={onShare} className="flex h-10 items-center gap-2 rounded-full bg-sky px-4 text-sm font-semibold text-secondary-foreground"><Share2 className="h-4 w-4" /> Share</button>
             </div>
             <div className="mt-3 flex gap-2 text-xs font-semibold">

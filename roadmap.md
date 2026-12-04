@@ -10,3 +10,4 @@
 - [ ] Test new permissions and financial rules and verify complete user flows.
 - [ ] Fix the current publishing-blocking build errors in live and reels screens, then verify the build.
 - [ ] Confirm phone OTP and SMS delivery are enabled in Lovable Cloud; explain any required setup.
+- [ ] Investigate double-tap like and engagement errors, fix them, and verify deployment readiness.

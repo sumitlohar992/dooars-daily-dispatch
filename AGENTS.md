@@ -18,3 +18,4 @@
 - Shared mobile chrome (header, bottom nav) lives in src/components/AppShell.tsx; bottom nav is mounted once in __root.
 - Android APK uses Capacitor wrapping the published URL (capacitor.config.ts); SSR app has no static build to bundle. UI strings live in src/lib/i18n.tsx (en/bn/hi/ne); story content is not translated.
 - Social profile, follower, and shared live-stream screens use a shared sign-in check; database access rules remain the enforcement layer.
+- Reel tap timing and duplicate-like guards stay in a small tested helper so engagement input remains consistent.

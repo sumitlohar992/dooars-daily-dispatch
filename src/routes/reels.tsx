@@ -8,6 +8,11 @@ import { useAuth } from "@/hooks/use-auth";
 import { canBrowseSocialLists } from "@/lib/social-access";
 import { timeAgo } from "@/lib/news";
 import { useT } from "@/lib/i18n";
+import {
+  canSubmitReelLike,
+  isReelDoubleTap,
+  REEL_DOUBLE_TAP_WINDOW_MS,
+} from "@/lib/reel-interactions";
 
 export const Route = createFileRoute("/reels")({
   head: () => ({ meta: [{ title: "Reels — Dooars Khabar" }] }),
@@ -57,7 +62,9 @@ function ReelCard({ reel }: { reel: Reel }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const lastTapRef = useRef(0);
   const playbackTimerRef = useRef<number | null>(null);
+  const likePendingRef = useRef(false);
   const [muted, setMuted] = useState(false);
+  const [likeSubmitting, setLikeSubmitting] = useState(false);
   const [needsPlay, setNeedsPlay] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [heartBurst, setHeartBurst] = useState(false);
@@ -127,6 +134,11 @@ function ReelCard({ reel }: { reel: Reel }) {
       if (active) {
         const { error } = await supabase.from(table).delete().eq("article_id", reel.id).eq("user_id", user.id);
         if (error) throw error;
+      } else if (table === "reactions") {
+        const { error } = await supabase
+          .from("reactions")
+          .upsert({ article_id: reel.id, user_id: user.id }, { onConflict: "article_id,user_id", ignoreDuplicates: true });
+        if (error) throw error;
       } else {
         const { error } = await supabase.from(table).insert({ article_id: reel.id, user_id: user.id });
         if (error) throw error;
@@ -184,14 +196,21 @@ function ReelCard({ reel }: { reel: Reel }) {
       promptSignIn();
       return;
     }
-    if (social.data?.liked || toggleSocial.isPending) return;
-    // Insert is idempotent for a double-tap; tolerate a race from another tab.
-    const { error } = await supabase.from("reactions").insert({ article_id: reel.id, user_id: user.id });
-    if (error && error.code !== "23505") {
+    if (!canSubmitReelLike(!!social.data?.liked, toggleSocial.isPending || likePendingRef.current)) return;
+    likePendingRef.current = true;
+    setLikeSubmitting(true);
+    try {
+      const { error } = await supabase
+        .from("reactions")
+        .upsert({ article_id: reel.id, user_id: user.id }, { onConflict: "article_id,user_id", ignoreDuplicates: true });
+      if (error) throw error;
+      await queryClient.invalidateQueries({ queryKey: socialKey });
+    } catch {
       toast.error("Could not like this story. Please try again.");
-      return;
+    } finally {
+      likePendingRef.current = false;
+      setLikeSubmitting(false);
     }
-    await queryClient.invalidateQueries({ queryKey: socialKey });
   };
 
   const showHeart = () => {
@@ -202,7 +221,7 @@ function ReelCard({ reel }: { reel: Reel }) {
 
   const handleVideoClick = () => {
     const now = Date.now();
-    if (now - lastTapRef.current < 320) {
+    if (isReelDoubleTap(lastTapRef.current, now)) {
       lastTapRef.current = 0;
       if (playbackTimerRef.current !== null) window.clearTimeout(playbackTimerRef.current);
       showHeart();
@@ -210,12 +229,14 @@ function ReelCard({ reel }: { reel: Reel }) {
       return;
     }
     lastTapRef.current = now;
+    if (playbackTimerRef.current !== null) window.clearTimeout(playbackTimerRef.current);
     playbackTimerRef.current = window.setTimeout(() => {
+      lastTapRef.current = 0;
       const video = videoRef.current;
       if (!video) return;
       if (video.paused) void video.play().catch(() => setNeedsPlay(true));
       else video.pause();
-    }, 330);
+    }, REEL_DOUBLE_TAP_WINDOW_MS + 10);
   };
 
   const togglePlayback = () => {
@@ -289,7 +310,7 @@ function ReelCard({ reel }: { reel: Reel }) {
         <div className="mb-1 flex shrink-0 flex-col items-center gap-4">
           <button onClick={() => setMuted((value) => !value)} aria-label={muted ? "Turn sound on" : "Mute reel"} className="flex h-12 w-12 items-center justify-center rounded-full bg-black/60 text-white ring-1 ring-white/40">{muted ? <VolumeX className="h-6 w-6" /> : <Volume2 className="h-6 w-6" />}</button>
           <button onClick={togglePlayback} aria-label={playing ? "Pause reel" : "Play reel"} className="flex h-12 w-12 items-center justify-center rounded-full bg-black/60 text-white ring-1 ring-white/40">{playing ? <span className="text-xl font-black">Ⅱ</span> : <RotateCcw className="h-6 w-6" />}</button>
-          <button onClick={() => user ? toggleSocial.mutate("reactions") : promptSignIn()} aria-label={social.data?.liked ? "Unlike" : "Like"} className="flex flex-col items-center gap-1 text-white"><Heart className={`h-7 w-7 drop-shadow ${social.data?.liked ? "fill-red-500 text-red-500" : ""}`} /><span className="text-xs font-bold">{social.data?.likes ?? 0}</span></button>
+          <button onClick={() => user ? toggleSocial.mutate("reactions") : promptSignIn()} disabled={toggleSocial.isPending || likeSubmitting} aria-label={social.data?.liked ? "Unlike" : "Like"} className="flex flex-col items-center gap-1 text-white disabled:opacity-70"><Heart className={`h-7 w-7 drop-shadow ${social.data?.liked ? "fill-red-500 text-red-500" : ""}`} /><span className="text-xs font-bold">{social.data?.likes ?? 0}</span></button>
           <button onClick={onShare} aria-label="Share story" className="flex flex-col items-center gap-1 text-white"><Share2 className="h-6 w-6 drop-shadow" /><span className="text-xs font-bold">Share</span></button>
           <button onClick={() => user ? toggleSocial.mutate("bookmarks") : promptSignIn()} aria-label={social.data?.saved ? "Remove saved story" : "Save story"} className="flex flex-col items-center gap-1 text-white"><Bookmark className={`h-6 w-6 drop-shadow ${social.data?.saved ? "fill-white" : ""}`} /><span className="text-xs font-bold">{social.data?.saved ? "Saved" : "Save"}</span></button>
           <button onClick={openComments} aria-label="View comments" className="flex flex-col items-center gap-1 text-white"><MessageCircle className="h-6 w-6 drop-shadow" /><span className="text-xs font-bold">{social.data?.comments ?? 0}</span></button>
