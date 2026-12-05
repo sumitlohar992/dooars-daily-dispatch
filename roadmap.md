@@ -1,5 +1,10 @@
 # Requested updates
 
+## Home screen refresh (2026-12-05)
+- [ ] Rebuild the home feed with social-news cards, top stories, a post composer, and responsive navigation.
+- [ ] Translate new home-screen labels in English, Bengali, Hindi, and Nepali.
+- [ ] Restrict profile, follow, and shared live-stream reads to signed-in users; verify the migration and app rendering.
+
 - [ ] Connect real live broadcasting and add camera switch, microphone controls, end broadcast and viewer experience (needs streaming service).
 - [ ] Fix screen fitting across mobile, tablet, desktop and orientation changes.
 - [ ] Add owner-only permanent user removal with confirmation and reason.
