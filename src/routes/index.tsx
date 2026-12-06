@@ -157,12 +157,12 @@ function Composer() {
           variant="ghost"
           className="h-10 min-w-0 flex-1 justify-start rounded-full border bg-muted px-4 text-muted-foreground"
         >
-          <Link to="/upload">{t("shareNews")}</Link>
+          <Link to="/upload" search={{}}>{t("shareNews")}</Link>
         </Button>
       </div>
       <div className="flex items-center justify-around border-t px-2 py-1">
         <Button asChild variant="ghost" size="sm" className="min-w-0 text-muted-foreground">
-          <Link to="/upload">
+          <Link to="/upload" search={{}}>
             <ImagePlus className="text-primary" />
             <span className="truncate">{t("photoVideo")}</span>
           </Link>
